@@ -36,6 +36,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Config from "../config.ts";
 import { macAgentUsage } from "./Model.ts";
 import * as NativeTelemetryClient from "./NativeTelemetryClient.ts";
+import { readNvidiaGpus } from "./nvidiaGpus.ts";
 import { readWindowsFixedDrivesNative, type WindowsFixedDrive } from "./windowsFixedDrives.ts";
 
 export class HostResources extends Context.Service<
@@ -1044,6 +1045,11 @@ const make = Effect.fn("makeHostResources")(function* () {
     return { disk, disks };
   });
 
+  const sampleGpus = readNvidiaGpus().pipe(
+    Effect.provideService(FileSystem.FileSystem, fs),
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+  );
+
   // Walk the cgroup and its ancestors so unconstrained systemd services still gate on host
   // MemAvailable, while memory-capped containers or slices gate on their tightest limit.
   const cgroupMemoryAvailableShare = Effect.fnUntraced(function* (
@@ -1387,7 +1393,9 @@ const make = Effect.fn("makeHostResources")(function* () {
         memoryMax - (memoryCurrent - reclaimable),
       );
     }
-    const { disk, disks } = yield* sampleDisks;
+    const [{ disk, disks }, gpus] = yield* Effect.all([sampleDisks, sampleGpus], {
+      concurrency: 2,
+    });
     yield* Ref.set(lastSnapshotCpu, cpu);
     return {
       sampledAt: DateTime.toEpochMillis(yield* DateTime.now),
@@ -1398,6 +1406,7 @@ const make = Effect.fn("makeHostResources")(function* () {
       diskFreeBytes: disk?.free ?? null,
       diskTotalBytes: disk?.total ?? null,
       ...(disks.length > 0 ? { disks } : {}),
+      ...(gpus.length > 0 ? { gpus } : {}),
     };
   });
 
