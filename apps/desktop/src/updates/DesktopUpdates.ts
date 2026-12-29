@@ -49,6 +49,7 @@ import { m, onLocaleChange } from "../i18n/messages.ts";
 import * as IpcChannels from "../ipc/channels.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
+import * as DesktopDatabaseBackup from "./DesktopDatabaseBackup.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 import {
   normalizeDesktopUpdateReleaseNotes,
@@ -476,6 +477,7 @@ export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const desktopSettings = yield* DesktopAppSettings.DesktopAppSettings;
   const policy = yield* DesktopUpdatePolicy.DesktopUpdatePolicy;
+  const databaseBackup = yield* DesktopDatabaseBackup.DesktopDatabaseBackup;
   // Any user can set the mock flag, so it never replaces an administrator's update source.
   const mockUpdates = config.mockUpdates && policy.message === null;
 
@@ -1230,6 +1232,9 @@ export const make = Effect.gen(function* () {
             yield* handleUpdaterError(preparation.error.value);
             return { accepted: true, completed: false, failed: true };
           }
+          // The new version migrates the database on its first start, and older versions refuse to
+          // open it afterwards. The backends are stopped, so the copy includes their last writes.
+          yield* databaseBackup.backUp;
           if (environment.platform === "darwin") yield* keepMacAppName;
           yield* electronUpdater.quitAndInstall({
             isSilent: true,
@@ -1249,6 +1254,14 @@ export const make = Effect.gen(function* () {
                   isSilent: error.isSilent,
                   isForceRunAfter: error.isForceRunAfter,
                 });
+                return { accepted: true, completed: false, failed: true };
+              },
+            ),
+            DesktopDatabaseBackupError: Effect.fn("desktop.updates.handleDatabaseBackupFailure")(
+              function* (error) {
+                const cause = describeUpdateErrorCause(error.cause);
+                yield* recoverFailedInstall(`${error.message} ${cause}`);
+                yield* logUpdaterError(error.message, { errorTag: error._tag, cause });
                 return { accepted: true, completed: false, failed: true };
               },
             ),

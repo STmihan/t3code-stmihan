@@ -19,6 +19,7 @@ import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
+import * as DesktopDatabaseBackup from "./DesktopDatabaseBackup.ts";
 import * as DesktopUpdates from "./DesktopUpdates.ts";
 import { flushCallbacks, makeHarness, type UpdatesHarnessOptions } from "./updatesTestHarness.ts";
 
@@ -911,6 +912,50 @@ describe("DesktopUpdates", () => {
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
+
+  it.effect(
+    "backs up the database after the backend stops and installs only if that worked",
+    () => {
+      const steps: string[] = [];
+      const harness = makeHarness({
+        stopBackend: Effect.sync(() => {
+          steps.push("stopBackend");
+        }),
+        backUpDatabase: Effect.suspend(() => {
+          steps.push("backUpDatabase");
+          return steps.length > 2
+            ? Effect.void
+            : Effect.fail(
+                new DesktopDatabaseBackup.DesktopDatabaseBackupError({
+                  cause: new Error("disk full"),
+                }),
+              );
+        }),
+      });
+
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          harness.emit("update-downloaded", { version: "1.2.4" });
+          yield* flushCallbacks;
+
+          const failed = yield* updates.install;
+          assert.deepEqual(steps, ["stopBackend", "backUpDatabase"]);
+          assert.equal(harness.quitAndInstalls(), 0);
+          assert.deepEqual(harness.installSteps, ["closeSshTunnels", "startBackend"]);
+          assert.equal(
+            failed.state.message,
+            "Could not back up the database, so the update was not installed. Error: disk full",
+          );
+
+          // The downloaded update stays installable once the problem is gone.
+          yield* updates.install;
+          assert.equal(harness.quitAndInstalls(), 1);
+        }),
+      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+    },
+  );
 
   it.effect("restores only desired-running instances after an installer error event", () => {
     const starts: string[] = [];
