@@ -139,7 +139,7 @@ function DiskTooltip({
   );
 }
 
-/** CPU, memory and disk on the machine the thread runs on, colored by whether work there stalls. */
+/** CPU, memory, GPU memory and disk on the machine the thread runs on, colored by whether work there stalls. */
 export function ThreadDetailsMachineLoad({
   environmentId,
 }: {
@@ -225,6 +225,26 @@ export function ThreadDetailsMachineLoad({
             </span>
           }
         />
+        {snapshot.gpus?.map((gpu, index, gpus) => (
+          <UsageRow
+            // oxlint-disable-next-line react/no-array-index-key -- identical GPUs share a name; the driver keeps their order
+            key={index}
+            label={gpus.length > 1 ? `VRAM ${index + 1}` : "VRAM"}
+            fill={percentOf(gpu.usedMemoryBytes / gpu.totalMemoryBytes)}
+            tone={null}
+            muted
+            value={`${formatBytes(gpu.usedMemoryBytes)} / ${formatBytes(gpu.totalMemoryBytes)}`}
+            description={[gpu.name]}
+            tooltip={
+              <>
+                <span className="text-foreground">{gpu.name}</span>
+                <span className="text-muted-foreground">
+                  {gt`${{ available: formatBytes(gpu.totalMemoryBytes - gpu.usedMemoryBytes) }} available`}
+                </span>
+              </>
+            }
+          />
+        ))}
         {storage !== null ? (
           <UsageRow
             label={gt({ context: "machine load row label" })`Disk`}
