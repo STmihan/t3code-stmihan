@@ -85,13 +85,13 @@ Merge this pull request with **Create a merge commit** too, then delete the `syn
 
 ## GitHub Actions
 
-All upstream workflows are disabled in the settings of this fork. They need paid runners and secrets that the fork does not have. An upstream update can add new workflows that are enabled, so check after each update:
+All upstream workflows are disabled in the settings of this fork. They need paid runners and secrets that the fork does not have. Only `Fork Windows Release` (`.github/workflows/fork-release-win.yml`) stays enabled. An upstream update can add new workflows that are enabled, so check after each update:
 
 ```sh
 gh workflow list --repo STmihan/t3code-stmihan
 ```
 
-The command lists only enabled workflows. Disable one with:
+The command lists only enabled workflows. Disable any unexpected workflow with:
 
 ```sh
 gh workflow disable <id> --repo STmihan/t3code-stmihan
@@ -106,6 +106,22 @@ Never add a database migration in this fork. Its number would collide with a lat
 The app takes updates from the GitHub releases of this fork, not from upstream. The repository is fixed at build time by `T3CODE_DESKTOP_UPDATE_REPOSITORY`. A build without it has no update button.
 
 Versions look like `0.1.19-stmihan.1`: the version in `apps/desktop/package.json` with the last number raised by one, then a counter. Raise the counter for every release, and start again from 1 after upstream raises its version. The app only offers a higher version than the installed one. Do not use `-nightly` versions, because the app then looks for a separate nightly channel.
+
+### Release via GitHub Actions (default)
+
+Push a `v*-stmihan.*` tag from a clean, pushed `stmihan`:
+
+```sh
+VERSION=0.1.19-stmihan.3
+git tag "v$VERSION"
+git push origin "v$VERSION"
+```
+
+The `Fork Windows Release` workflow builds the Windows x64 installer on a free `windows-latest` runner, uploads the three release files as workflow artifacts, and publishes a normal (`--latest`) GitHub Release for that tag. If a runner fails transiently, re-run the failed job in GitHub Actions.
+
+To build and download an installer without publishing a GitHub Release, trigger `Fork Windows Release` manually (`workflow_dispatch`) in GitHub Actions. Manual runs only upload the installer files as workflow artifacts (retained for 7 days).
+
+### Manual local release (fallback)
 
 1. Build a clean, pushed `stmihan` in Git Bash:
 
